@@ -1,4 +1,6 @@
 # Declarative Automation Bundle for the HDO Accessibility pipeline (serverless job + Streamlit app).
+# Code is NOT uploaded by this bundle: the job runs notebooks from GitHub (git_source) and the app deploys from a
+# Git folder (var.git_folder, create it first: `databricks repos create <repo-url> gitHub --path <git_folder>`).
 # Bundle root is this `databricks/` folder. Deploy with the Databricks CLI >= 0.270:
 #   cd databricks
 #   databricks bundle validate --strict -t dev --profile <profile> --var="warehouse_id=<sql-warehouse-id>"
@@ -12,6 +14,12 @@ bundle:
 include:
   - resources/*.yml
 
+# Code lives in a Git folder / GitHub, not in the bundle: only job, app and variable definitions are deployed.
+sync:
+  exclude:
+    - notebooks/**
+    - app/**
+
 variables:
   catalog:
     description: Unity Catalog catalog holding the schema, volume and tables
@@ -23,6 +31,17 @@ variables:
   secret_scope:
     description: Secret scope containing onemap_email and onemap_password
     default: hdo
+  git_url:
+    description: Repo the job notebooks run from (git_source)
+    default: https://github.com/WinstonLai/HDO_Accessibility
+  git_branch:
+    description: Branch the job runs; pin to a tag (use git_tag in the job) or a release branch on enterprise
+    default: main
+  git_folder:
+    description: >-
+      Workspace path of the Git folder that holds the repo clone (Workspace > Create > Git folder).
+      The app is deployed from <git_folder>/databricks/app so its code is managed through Git too.
+    default: /Workspace/Users/${workspace.current_user.userName}/HDO_Accessibility
   warehouse_id:
     description: SQL warehouse id the app reads the result table through (no default - supply per workspace)
   app_name:

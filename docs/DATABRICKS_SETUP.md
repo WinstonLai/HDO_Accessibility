@@ -21,7 +21,7 @@ Status legend: ✅ done/verified · ⬜ not yet done · ⚠️ needs checking on
 
 The local pipeline (`main.py`, `src/`, `dashboard/`) is unchanged and still works. The notebooks duplicate its logic, so a change to the algorithm must be made in both places.
 
-Layout: `databricks/notebooks/*.py` (Databricks source format), `databricks/app/`, `databricks/databricks.yml`, `databricks/resources/`.
+Layout: `databricks/notebooks/*.py` (Databricks source format), `databricks/app/`, `databricks/databricks.yml`, `databricks/resources/`. Code reaches the workspace through a **Git folder** (and job `git_source`), never through a bundle upload.
 
 ## 2. Pipeline behaviours you must keep
 
@@ -37,7 +37,12 @@ Layout: `databricks/notebooks/*.py` (Databricks source format), `databricks/app/
 Free Edition constraints that shaped the design: serverless compute only (no clusters, no init scripts), outbound internet restricted to an undocumented allowlist, daily compute quota, limited apps and warehouses. ⚠️ Confirm each against the current docs: https://docs.databricks.com/aws/en/getting-started/free-edition-limitations
 
 1. ✅ **CLI.** Install the Databricks CLI (need >= 0.270): `brew tap databricks/tap && brew trust databricks/tap && brew install databricks` (recent Homebrew refuses untrusted taps, so the `brew trust` step is required). Then log in: `databricks auth login --host <free-edition-url> --profile free`.
-2. ✅ **Code into the workspace.** Pilot used `cd databricks && databricks bundle deploy -t dev --profile free --var="warehouse_id=<id>"` (notebooks land under `/Workspace/Users/<you>/.bundle/hdo-accessibility/dev/files/notebooks`). Alternative, not tested: *Workspace → Create → Git folder* on the repo.
+2. ✅ **Code into the workspace: a Git folder, not a bundle upload.** Code is managed through Git; the bundle only deploys the job, app and variables.
+   ```bash
+   databricks repos create https://github.com/WinstonLai/HDO_Accessibility gitHub \
+     --path /Workspace/Users/<you>/HDO_Accessibility --profile free      # or: Workspace > Create > Git folder
+   ```
+   The repo is public, so cloning needs no credentials (pushing from the workspace needs a GitHub token). Pull new commits with the Git folder's *Pull* button or `databricks repos update <id> --branch main`. The first pilot iteration used `bundle deploy` to upload notebooks into `/Workspace/Users/<you>/.bundle/.../files`; that copy is a one-way upload that never syncs with GitHub, which is why it was replaced. The bundle now sets `sync.exclude` for `notebooks/**` and `app/**`, so nothing but definitions is uploaded.
 3. ✅ **Secrets** (the secrets API works on Free Edition; the pilot piped values from `.env` via stdin so they never appear in shell history):
    ```bash
    databricks secrets create-scope hdo --profile free
@@ -61,7 +66,7 @@ Free Edition constraints that shaped the design: serverless compute only (no clu
    ```
 6. ✅ **Smoke test:** run 01 → 02 → 03 with `limit=50` (and `fetch_mode=volume` / `cache_only=true` if egress is blocked). Check `accessibility_by_postal_code_sample`.
 7. ✅ **Full run:** same notebooks with `limit=0`, then `04_validate_and_publish` with `reference_csv=/Volumes/<catalog>/<schema>/<volume>/processed/reference.csv`. With the warm cache this must reproduce the tracked CSV exactly (10,786 rows, identical counts). **Gotcha:** data.gov.sg has since grown to 10,807 residential postal codes, so a live `fetch_mode=api` run no longer matches the reference (+21 rows). For the regression check, first run 02 with `fetch_mode=volume` (loads your uploaded 10,786-row CSV), then 03 with `cache_only=true`, then 04 with `reference_csv`. A live `fetch_mode=api` 02 run overwrites `raw/residential_locations.csv` in the Volume. Pilot result: exact match on the 10,786-row regression; the live run produced 10,807 rows (608 with zero options).
-8. ✅/⬜ **App:** `cd databricks && databricks bundle deploy -t dev ...` then `databricks bundle run hdo_dashboard -t dev ...` (the deploy only creates the app; `run` starts it), then grant the app's service principal access (section 5, step 9; done in the pilot). The app is RUNNING. ⬜ First browser load needs a one-time OAuth *Authorize* click by the user, and the tab rendering is not yet visually verified.
+8. ✅/⬜ **Job and app:** `cd databricks && databricks bundle deploy -t dev --profile free --var="warehouse_id=<id>"` creates the job (tasks run from GitHub via `git_source`, branch `git_branch`, default `main`) and the app (source: `<git_folder>/databricks/app`, default `/Workspace/Users/<you>/HDO_Accessibility`). Run the job with `databricks bundle run hdo_pipeline -t dev ...` (pilot: all four tasks from Git source succeeded in about 5 minutes with the warm caches). `databricks bundle run hdo_dashboard -t dev ...` starts/redeploys the app (the deploy only creates it). Then grant the app's service principal access (section 5, step 9; done in the pilot). The app is RUNNING. ⬜ First browser load needs a one-time OAuth *Authorize* click by the user, and the tab rendering is not yet visually verified.
 
 ## 4. Pilot results (fill in while testing)
 
@@ -97,7 +102,11 @@ Do these in order. Replace `<catalog>`, `<schema>`, `<volume>` with the enterpri
    If egress cannot be opened, run the fetch stages elsewhere, upload raw files and caches to the Volume, and run with `fetch_mode=volume` and `cache_only=true`.
 4. **OneMap credentials:** create secret scope `<secret_scope>` with `onemap_email` and `onemap_password` (use a service/team OneMap account, not a personal one). Grant the pipeline identity `READ` on the scope. Prefer Key Vault / Secrets Manager–backed scopes if policy requires.
 5. **Compute:** serverless notebook/job compute is assumed (no cluster config exists in the job). If serverless is not available, add a `job_clusters` entry with a current LTS runtime and `scikit-learn` available. One small driver is enough; routing is rate-limited, not CPU-bound. Check any compute policy that blocks `%pip`.
-6. **Code deployment:** Git folder on the repo, or `databricks bundle deploy -t prod` from `databricks/` (set `catalog`, `warehouse_id`, `app_name` in `targets.prod`).
+6. **Code deployment (everything via Git):**
+   * Create a Git folder on the repo (a shared path such as `/Workspace/Shared/HDO_Accessibility`, owned by a service principal if policy requires; private repos need a Git credential for that identity) and set the bundle variable `git_folder` to it.
+   * Pin what runs: set `git_branch` to a release branch, or switch `git_source` in `resources/hdo_pipeline.job.yml` to `git_tag`, so a merge to `main` does not change production silently.
+   * Deploy job/app definitions with `databricks bundle deploy -t prod` from `databricks/` (set `catalog`, `warehouse_id`, `app_name`, `git_folder` in `targets.prod`). Redeploy the app after pulling the Git folder: `databricks bundle run hdo_dashboard -t prod`.
+   * Recommended: automate with CI on merge to `main`: `databricks repos update <git-folder-id> --branch main`, then `databricks bundle deploy -t prod`, then `databricks bundle run hdo_dashboard -t prod`, authenticating as a service principal (OAuth M2M).
 7. **Seed the caches** (section 3, step 5). Without a warm `walk_route_cache.csv`, the first full run makes about 10^5 routing calls at ~4/s (several hours) and a cold geocode takes ~45 min. The job has `timeout_seconds: 43200` and 3 retries per long task, each resuming from the cache.
 8. **Job:** `hdo-accessibility-pipeline` (tasks 01 → 04, `performance_target: STANDARD`, serverless). Set owner / run-as service principal, failure notifications, and optionally the commented monthly schedule (source data changes slowly). Pass `fetch_mode` and `cache_only` per section 3.
 9. **App:** needs a SQL warehouse (serverless is fine) and the table `HDO_TABLE` in `app/app.yaml`. Add the `sql-warehouse` app resource with `CAN USE` (the bundle does this), then grant the app's service principal:
