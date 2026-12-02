@@ -3,7 +3,8 @@ resources:
     hdo_dashboard:
       name: ${var.app_name}
       description: Healthier Dining Programme walking-accessibility dashboard (Streamlit)
-      source_code_path: ../app
+      # Deployed from the Git folder (managed via Git), not from an uploaded bundle copy.
+      source_code_path: ${var.git_folder}/databricks/app
       resources:
         - name: sql-warehouse              # referenced by valueFrom in app/app.yaml
           sql_warehouse:

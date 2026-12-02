@@ -5,6 +5,13 @@ resources:
       description: Dining + HDB residential fetch, 1 km walking-distance accessibility, validation/publish.
       tags:
         aidevkit_project: ai-dev-kit
+
+      # Notebooks run straight from GitHub at the pinned branch/tag, so what runs is exactly what was merged.
+      # notebook_path values below are relative to the repo root (no extension), not to this bundle.
+      git_source:
+        git_url: ${var.git_url}
+        git_provider: gitHub
+        git_branch: ${var.git_branch}
       # STANDARD: scheduled batch, no latency requirement. Serverless: no cluster settings on any task.
       performance_target: STANDARD
       # Long enough for a cold geocode (~45 min) + routing; with the warm cache the whole job takes minutes.
@@ -22,7 +29,7 @@ resources:
       tasks:
         - task_key: fetch_dining
           notebook_task:
-            notebook_path: ../notebooks/01_fetch_dining.py
+            notebook_path: databricks/notebooks/01_fetch_dining
             base_parameters:
               fetch_mode: "{{job.parameters.fetch_mode}}"
 
@@ -31,7 +38,7 @@ resources:
             - task_key: fetch_dining
           max_retries: 3          # failures resume from the geocode cache
           notebook_task:
-            notebook_path: ../notebooks/02_fetch_residential.py
+            notebook_path: databricks/notebooks/02_fetch_residential
             base_parameters:
               fetch_mode: "{{job.parameters.fetch_mode}}"
 
@@ -40,7 +47,7 @@ resources:
             - task_key: fetch_residential
           max_retries: 3          # failures resume from the route cache
           notebook_task:
-            notebook_path: ../notebooks/03_compute_accessibility.py
+            notebook_path: databricks/notebooks/03_compute_accessibility
             base_parameters:
               cache_only: "{{job.parameters.cache_only}}"
 
@@ -48,7 +55,7 @@ resources:
           depends_on:
             - task_key: compute_accessibility
           notebook_task:
-            notebook_path: ../notebooks/04_validate_and_publish.py
+            notebook_path: databricks/notebooks/04_validate_and_publish
 
       # Uncomment to schedule (e.g. monthly: HPB / HDB source data changes slowly).
       # schedule:
