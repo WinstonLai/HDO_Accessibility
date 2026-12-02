@@ -1,0 +1,5 @@
+# streamlit, pandas, pyarrow and databricks-sdk are preinstalled in the Databricks Apps runtime; only extras are listed.
+databricks-sql-connector>=3.4
+plotly>=5.24
+pydeck>=0.9
+h3>=4.1

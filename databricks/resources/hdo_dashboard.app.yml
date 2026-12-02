@@ -1,0 +1,15 @@
+resources:
+  apps:
+    hdo_dashboard:
+      name: ${var.app_name}
+      description: Healthier Dining Programme walking-accessibility dashboard (Streamlit)
+      source_code_path: ../app
+      resources:
+        - name: sql-warehouse              # referenced by valueFrom in app/app.yaml
+          sql_warehouse:
+            id: ${var.warehouse_id}
+            permission: CAN_USE
+      # The app's service principal also needs USE CATALOG, USE SCHEMA and SELECT on the result table:
+      #   GRANT USE CATALOG ON CATALOG <catalog> TO `<app service principal>`;
+      #   GRANT USE SCHEMA  ON SCHEMA  <catalog>.<schema> TO `<app service principal>`;
+      #   GRANT SELECT      ON TABLE   <catalog>.<schema>.accessibility_by_postal_code TO `<app service principal>`;

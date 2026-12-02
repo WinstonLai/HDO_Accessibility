@@ -1,0 +1,9 @@
+command: ["streamlit", "run", "app.py"]
+
+env:
+  # Resolved from the app's `sql-warehouse` resource (configure it in the Apps UI or databricks.yml); never hardcode the id.
+  - name: DATABRICKS_WAREHOUSE_ID
+    valueFrom: sql-warehouse
+  # Fully qualified Unity Catalog table written by notebooks 03/04. Change catalog/schema on the enterprise workspace.
+  - name: HDO_TABLE
+    value: workspace.hdo_accessibility.accessibility_by_postal_code
