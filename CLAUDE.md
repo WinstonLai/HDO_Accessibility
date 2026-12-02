@@ -74,3 +74,15 @@ The same class of bug (missing `dtype={"postal_code": str}` on a `pd.read_csv`) 
 `dashboard/data.py`'s `load_accessibility_data` reads the CSV with `dtype={"postal_code": str}` — same leading-zero gotcha as elsewhere in this repo (see above); don't drop it.
 
 **Deployed** on Streamlit Community Cloud at https://hdo-accessibility.streamlit.app/, tracking `main` / `dashboard/app.py`. The repo is public, so Community Cloud auto-redeploys on every push to `main` — no manual republish step needed after merging dashboard changes.
+
+## Databricks port
+
+A parallel Databricks implementation lives in `databricks/`; full setup log, enterprise checklist and troubleshooting are in `docs/DATABRICKS_SETUP.md`. The local pipeline (`main.py`, `src/`, `dashboard/`) is unchanged and still the reference.
+
+- `databricks/notebooks/` (Databricks source format): `00_setup_and_connectivity` (run once by hand: schema/volume, secrets and egress probe), `01_fetch_dining`, `02_fetch_residential`, `03_compute_accessibility`, `04_validate_and_publish` (postal-code assertions + Delta `CHECK` constraint, optional regression check against a reference CSV), `99_discover_themes`. `_common.py` (pulled in via `%run ./_common`) ports `config.py`, `src/onemap_client.py`, `src/geo_utils.py` and the cache helpers.
+- `databricks/app/` is a Databricks App (Streamlit) reading the UC Delta table `accessibility_by_postal_code` through a SQL warehouse (`databricks-sql-connector`); its `data.py` / `districts.py` are copies of the `dashboard/` ones.
+- `databricks/databricks.yml` + `resources/` is a bundle defining the serverless job (`01 → 04`) and the app. Run from `databricks/`: `databricks bundle deploy -t dev --profile <profile> --var="warehouse_id=<id>"`, then `databricks bundle run hdo_pipeline -t dev`. Always pass `--profile` explicitly.
+- **Code reaches the workspace via a Git folder / the job's `git_source`, never a bundle upload** (`sync.exclude` covers `notebooks/**` and `app/**`). Merging to `main` changes what the job runs; pull the Git folder and `bundle run hdo_dashboard` to redeploy the app.
+- **The notebooks duplicate the local algorithm** — a change to the distance logic, thresholds or caching must be made in both `src/` and `databricks/notebooks/`.
+- Caches/raw files/exports live in a UC Volume (`raw/`, `cache/`, `processed/`); OneMap credentials come from the secret scope `hdo` (`onemap_email`, `onemap_password`), not `.env`. Same ~5 req/s limit: routing runs on the driver with threads, never distributed over Spark executors.
+- Notebook 03 refuses to publish if any routing pair is unresolved (unless `allow_partial=true`); `limit > 0` writes to `accessibility_by_postal_code_sample`, never the real table. Job parameters `fetch_mode` (`api` | `volume`) and `cache_only` handle blocked egress. The same `dtype={"postal_code": str}` / explicit `StringType` rule applies.

@@ -50,6 +50,7 @@ streamlit run dashboard/app.py
   1. A haversine pre-filter (BallTree) narrows each residential point to dining candidates within 1 km straight-line distance.
   2. OneMap's Routing API resolves true walking distance for each surviving candidate pair, run concurrently with a shared rate-limited client and cached to disk so interrupted runs can resume.
 - `dashboard/` — a Streamlit app for browsing the final CSV (map, H3 hex-density, district comparison, distribution, filterable data table).
+- `databricks/` — the same pipeline as Databricks notebooks (`notebooks/`), a Databricks App reading the result from a Unity Catalog table (`app/`), and a bundle (`databricks.yml`, `resources/`) defining the serverless job and the app. Code runs from a Git folder / GitHub, not a bundle upload. Setup steps, enterprise checklist and troubleshooting: [docs/DATABRICKS_SETUP.md](docs/DATABRICKS_SETUP.md).
 
 Full implementation details, gotchas (postal-code dtype handling, rate limits, caching semantics), and data-file conventions are documented in [CLAUDE.md](CLAUDE.md).
 
