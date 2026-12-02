@@ -1,0 +1,57 @@
+resources:
+  jobs:
+    hdo_pipeline:
+      name: hdo-accessibility-pipeline
+      description: Dining + HDB residential fetch, 1 km walking-distance accessibility, validation/publish.
+      tags:
+        aidevkit_project: ai-dev-kit
+      # STANDARD: scheduled batch, no latency requirement. Serverless: no cluster settings on any task.
+      performance_target: STANDARD
+      # Long enough for a cold geocode (~45 min) + routing; with the warm cache the whole job takes minutes.
+      timeout_seconds: 43200
+
+      parameters:
+        - { name: catalog, default: "${var.catalog}" }
+        - { name: schema, default: "${var.schema}" }
+        - { name: volume, default: "${var.volume}" }
+        - { name: secret_scope, default: "${var.secret_scope}" }
+        - { name: fetch_mode, default: "${var.fetch_mode}" }
+        - { name: cache_only, default: "${var.cache_only}" }
+
+      # Notebook 00 (setup + egress probe) is run once by hand; it is not part of the scheduled job.
+      tasks:
+        - task_key: fetch_dining
+          notebook_task:
+            notebook_path: ../notebooks/01_fetch_dining.py
+            base_parameters:
+              fetch_mode: "{{job.parameters.fetch_mode}}"
+
+        - task_key: fetch_residential
+          depends_on:
+            - task_key: fetch_dining
+          max_retries: 3          # failures resume from the geocode cache
+          notebook_task:
+            notebook_path: ../notebooks/02_fetch_residential.py
+            base_parameters:
+              fetch_mode: "{{job.parameters.fetch_mode}}"
+
+        - task_key: compute_accessibility
+          depends_on:
+            - task_key: fetch_residential
+          max_retries: 3          # failures resume from the route cache
+          notebook_task:
+            notebook_path: ../notebooks/03_compute_accessibility.py
+            base_parameters:
+              cache_only: "{{job.parameters.cache_only}}"
+
+        - task_key: validate_and_publish
+          depends_on:
+            - task_key: compute_accessibility
+          notebook_task:
+            notebook_path: ../notebooks/04_validate_and_publish.py
+
+      # Uncomment to schedule (e.g. monthly: HPB / HDB source data changes slowly).
+      # schedule:
+      #   quartz_cron_expression: "0 0 2 1 * ?"
+      #   timezone_id: Asia/Singapore
+      #   pause_status: PAUSED
